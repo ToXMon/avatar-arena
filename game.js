@@ -1,0 +1,299 @@
+// A game's module, called by the rules of ../CONTRACT.md. No page and no files in here: the start page, its workers
+// and `orc play` in Node all use this one file.
+
+export const ABI = 1;
+export const STEPS = 60;      // steps in a second of game time
+export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
+const STATES = ['playing', 'won', 'lost', 'menu'];
+
+/** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
+export class GameError extends Error {
+  constructor(what, fix, kind = 'contract') { super(what); this.name = 'GameError'; this.fix = fix; this.kind = kind; }
+}
+
+/** What keeps a compiled module from being a game: a list of { what, fix }, empty when all is well. */
+export function lacks(module) {
+  const wrong = [], has = new Set(WebAssembly.Module.exports(module).map((e) => e.name));
+  const imports = WebAssembly.Module.imports(module);
+  if (imports.length) wrong.push({ what: `the game asks its host for ${imports.map((i) => i.name).slice(0, 4).join(', ')}, and there is nobody to answer`, fix: 'Take the `extern service` or the host access out of the game: it gets everything through the functions in web.blood.' });
+  for (const name of MUST) if (!has.has(name)) wrong.push({ what: `the game does not export ${name}`, fix: 'Add it to game/web.blood. A new game has that file complete: compare with `orc new`.' });
+  for (const [a, b] of PAIRS) if (has.has(a) && !has.has(b)) wrong.push({ what: `the game exports ${a} without ${b}`, fix: `Add ${b} to game/web.blood, or take ${a} out.` });
+  return wrong;
+}
+
+/** One instance of a module, with byte buffers in and out. */
+export class Instance {
+  constructor(module) {
+    this.e = new WebAssembly.Instance(module, {}).exports;
+    this.e.__wasm_call_ctors?.();
+    this.room = 0;
+  }
+  has(name) { return typeof this.e[name] === 'function'; }
+  // Every call goes through here, so that a trap says where it was.
+  call(name, ...args) {
+    if (this.dead) throw this.dead;
+    try { return this.e[name](...args); } catch (e) {
+      if (!(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError)) throw e;
+      const why = this.trap();
+      this.dead = new GameError(`the game stopped inside ${name}: ${why || e.message}`, 'Look for it in the code that runs then: `orc blood guide traps` lists what stops a program. A unit test (`test "..." { }` in game/) names the line.', 'trap');
+      throw this.dead;
+    }
+  }
+  // Blood 0.0.23 leaves its last trap in memory. The first 32-bit word is its code; what the others mean is not
+  // written down anywhere, so they are left alone.
+  trap() {
+    try {
+      const at = this.e.__blood_last_trap_ptr?.() >>> 0;
+      if (!at) return '';
+      const [code] = new Uint32Array(this.e.memory.buffer, at, 1);
+      return { 0: '', 1: 'a number got too big or below zero for its type', 2: 'a division by zero', 3: 'a shift by more bits than the number has', 4: 'an index past the end of a list', 9: 'an assert was not true', 10: 'a text was cut inside a letter' }[code] ?? `trap code ${code}`;
+    } catch { return ''; }
+  }
+  alloc(size) {
+    const at = this.call('blood_alloc', size, 16) >>> 0;
+    if (!at) throw new GameError('the game is out of memory', 'Look for a list that only grows.', 'trap');
+    return at;
+  }
+  // Growing memory detaches old views, so each use makes a new one.
+  bytes(at, n) { return new Uint8Array(this.e.memory.buffer, at, n); }
+  /** Calls name(...before, pointer, length) with a copy of `data`. */
+  send(name, data, ...before) {
+    const size = Math.max(1, data.byteLength), at = this.alloc(size);
+    this.bytes(at, data.byteLength).set(data);
+    const r = this.call(name, ...before, at, data.byteLength);
+    this.call('blood_free', at, size);
+    return r;
+  }
+  /** Calls name(...before, out, room). The answer is a view that holds until the next call. */
+  receive(name, ...before) {
+    for (;;) {
+      if (!this.room) { this.room = 1 << 16; this.out = this.alloc(this.room); }
+      const n = this.call(name, ...before, this.out, this.room) >>> 0;
+      if (n <= this.room) return this.bytes(this.out, n);
+      this.call('blood_free', this.out, this.room);
+      this.room = 0;
+      const more = Math.ceil(n * 1.5 / 16) * 16;
+      this.out = this.alloc(more);
+      this.room = more;
+    }
+  }
+  text(name, ...before) { return new TextDecoder().decode(this.receive(name, ...before)); }
+  /** Up to `n` numbers from a function with `out: [f32]`. */
+  floats(name, n, ...before) {
+    const at = this.alloc(n * 4);
+    const count = Math.min(n, this.call(name, ...before, at, n) >>> 0);
+    const r = Array.from(new Float32Array(this.e.memory.buffer, at, count));
+    this.call('blood_free', at, n * 4);
+    return r;
+  }
+}
+
+/** The lines of orc_numbers as [name, value] pairs. Throws when they break the contract's rules. */
+export function readNumbers(text) {
+  const out = [], seen = new Set();
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const m = /^([A-Za-z0-9_.]+) (\S+)$/.exec(line);
+    if (!m) throw new GameError(`orc_numbers wrote a line that is not \`name value\`: ${JSON.stringify(line)}`, 'A name has letters, digits, _ and . only, and a value has no spaces.');
+    const [, name, value] = m;
+    if (seen.has(name)) throw new GameError(`orc_numbers names ${name} twice`, 'Give each number its own name.');
+    seen.add(name);
+    if (/^-?(nan|inf|infinity)$/i.test(value)) throw new GameError(`the number ${name} is ${value}`, `Look for a division by zero or the root of a negative number where ${name} is computed.`);
+    if (/^[-+]?[\d.]+e[-+]?\d+$/i.test(value) || /^[-+]?\d*\.\d{5,}$/.test(value)) throw new GameError(`the number ${name} is written as ${value}`, 'Numbers have at most four decimals and no exponent. Round it where orc_numbers writes it.');
+    out.push([name, value === 'true' ? true : value === 'false' ? false : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value]);
+  }
+  if (out[0]?.[0] !== 'state' || !STATES.includes(out[0][1])) throw new GameError(`orc_numbers has to begin with \`state\` and one of ${STATES.join(', ')}, and begins with ${JSON.stringify(text.split('\n')[0])}`, 'Let the game say in its first line whether it is being played, won or lost.');
+  return out;
+}
+
+const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
+/** The sounds a module has, in their order: [{ name, loops, vary, file, from, long }], `file` only for one that comes from a file, `from` and `long`,
+ *  in seconds, only for a loop that is a part of one. Empty for a game without any. `odd` beside them: what its
+ *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
+export function readSounds(instance) {
+  if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
+  let list;
+  try { list = JSON.parse(instance.text('orc_sounds')); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(`orc_sounds is not JSON: ${e.message}`, 'See "Sound" in CONTRACT.md for its form.'); }
+  if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
+  const odd = list.filter((s) => s.wrong), seen = new Set();
+  list = list.filter((s) => !s.wrong);
+  for (const { name, loops, file, from, long } of list) {
+    if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
+    if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
+    if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the game\'s own, in `.sound(..)`, `.sound_file(..)`, `.loop_file(..)` or `.loop_part(..)`, another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
+    if (typeof loops !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} loops`, 'Give it `loops`: true or false.');
+    if (file !== undefined && (typeof file !== 'string' || !inside(file) || !/\.(wav|mp3)$/i.test(file))) throw new GameError(`the sound ${name} comes from the file ${JSON.stringify(file)}`, 'It has to be a .wav or an .mp3, which every browser reads, named from the folder assets/, with / between folders and without `..`.');
+    if ((from !== undefined || long !== undefined) && !(file && loops && Number.isFinite(from) && from >= 0 && Number.isFinite(long) && long >= 0.2)) throw new GameError(`the part of ${name} that goes round begins at ${from} s and is ${long} s long`, 'Both are seconds in a file: .loop_part("music", "music.mp3", 0.12, 55.38) goes round from 0.12 to 55.5. It is for long loops, 0.2 s at least: a shorter one is a .wav with .loop_file.');
+    seen.add(name);
+  }
+  return Object.assign(list, { odd });
+}
+/** The samples of the `i`-th sound, copied out: a view would die when the module's memory grows. */
+export function makeSound(instance, i) {
+  for (let room = 1 << 20, tries = 0; ;) {
+    const at = instance.alloc(room * 4), n = instance.call('orc_sound', i, at, room) >>> 0;
+    const made = n <= room ? new Float32Array(instance.e.memory.buffer, at, n).slice() : null;
+    instance.call('blood_free', at, room * 4);
+    if (made) return made;
+    if (n > 60 * 48000) throw new GameError(`sound ${i} is ${Math.round(n / 48000)} seconds long`, 'A minute is the most.');
+    if (++tries === 3) throw new GameError(`sound ${i} gets longer each time it is asked for`, 'orc_sound has to give the same length for the same sound.');
+    room = n;
+  }
+}
+
+/** Where the arrow is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
+export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
+
+const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
+
+/** A running game. */
+export class Game {
+  constructor(module, { seed = 1n, level = 1 } = {}) {
+    const wrong = lacks(module);
+    if (wrong.length) throw new GameError(wrong[0].what, wrong[0].fix);
+    this.module = module;
+    this.i = new Instance(module);
+    const abi = this.i.call('orc_abi') >>> 0;
+    if (abi !== ABI) throw new GameError(`the game was made for version ${abi} of the contract, and this orc knows ${ABI}`, 'Use the engine copy and the orc of the same version.');
+    this.about = this.readAbout();
+    this.h = this.i.call('orc_new', BigInt.asUintN(64, BigInt(seed)), level);
+    this.steps = 0;
+    this.wanted = 0;
+    this.files = [];
+    this.sounds = readSounds(this.i);
+    /** What the last step asked to be heard, and how often each sound was begun since the start. */
+    this.heard = '';
+    this.begun = Object.fromEntries(this.sounds.map((s) => [s.name, 0]));
+    /** What was asked for and can't be heard: the first step of each name, and why. */
+    this.unheard = new Map();
+  }
+  readAbout() {
+    const text = this.i.text('orc_about');
+    let a;
+    try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
+    const names = Array.isArray(a.actions) ? a.actions.map((x) => x?.name) : [];
+    const good = typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse) && Array.isArray(a.actions) && a.actions.length <= 24
+      && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length
+      && [a.even, a.touch].every((x) => [undefined, true, false].includes(x));
+    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even` and `touch`, if they are there, are true or false.');
+    if (a.font !== undefined && (typeof a.font !== 'string' || !inside(a.font) || !/\.ttf$/i.test(a.font))) throw new GameError(`the game's letters come from the file ${JSON.stringify(a.font)}`, 'It has to be a .ttf, named from the folder assets/, with / between folders and without `..`: .font("letters.ttf").');
+    return a;
+  }
+  /** The bits for some action names. Throws with the names there are. */
+  held(names) {
+    let bits = 0;
+    for (const name of names) {
+      const k = this.about.actions.findIndex((a) => a.name === name);
+      if (k < 0) throw new GameError(`this game has no action called ${name}`, `It has: ${this.about.actions.map((a) => a.name).join(', ') || 'none'}.`, 'play');
+      bits |= 1 << k;
+    }
+    return bits;
+  }
+  step({ held, look, point, wheel } = NOTHING) {
+    this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
+    this.steps += 1;
+    if (this.i.has('orc_heard')) this.listen();
+  }
+  /** The same as `heard`, asked for again: it stays until the next step. */
+  hearAgain() { return this.i.has('orc_heard') ? this.i.text('orc_heard', this.h) : ''; }
+  // After every step, for the page may take several for one picture.
+  listen() {
+    const were = this.holding ?? new Map(), once = new Set(), holding = this.holding = new Map();
+    this.heard = this.i.text('orc_heard', this.h);
+    for (const line of this.heard.split('\n')) {
+      if (!line) continue;
+      const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
+      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8].includes(w.length) ? 'form' : !sound ? 'unknown'
+        : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
+    }
+    // As the page plays it: the same twice in a step is heard once, and a loop is begun when there are more of it than before.
+    for (const name of once) this.begun[name] += 1;
+    for (const [name, n] of holding) this.begun[name] += Math.max(0, n - (were.get(name) ?? 0));
+  }
+  /** The commands for one picture, as a copy. */
+  draw(width, height, between = 1) {
+    this.i.call('orc_draw', this.h, width, height, between);
+    const stream = this.i.receive('orc_commands', this.h).slice();
+    this.i.call('orc_clear', this.h);
+    return stream;
+  }
+  numbersText() { return this.i.text('orc_numbers', this.h); }
+  numbers() { return Object.fromEntries(readNumbers(this.numbersText())); }
+  /** The game's numbers, and how often each sound was begun: `sound.pass`. That is what plays can expect. */
+  told() {
+    const own = this.numbers();
+    if (!this.sounds.length) return own;
+    const taken = Object.keys(own).find((k) => k.startsWith('sound.'));
+    if (taken) throw new GameError(`the game has a number called ${taken}`, 'Names that begin with `sound.` are for how often each sound was begun. Give it another name.');
+    return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
+  }
+  problem() { return this.i.text('orc_problem', this.h); }
+  words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
+  camera() {
+    const v = this.i.floats('orc_camera', 11, this.h);
+    if (v.length !== 11) throw new GameError(`orc_camera gave ${v.length} numbers`, 'It has to give 11: eye, ahead, up, lens, near.');
+    return { eye: v.slice(0, 3), ahead: v.slice(3, 6), up: v.slice(6, 9), lens: v[9] * 180 / Math.PI, near: v[10] };
+  }
+  /** `lens` in degrees. Without arguments the game's own camera is back. */
+  look(from, to, lens = 60) {
+    if (!this.i.has('orc_free_camera')) throw new GameError('this game has no free camera', 'Export orc_free_camera (CONTRACT.md), or leave --from away.');
+    this.i.call('orc_free_camera', this.h, ...(from ?? [0, 0, 0]), ...(to ?? [0, 0, 0]), from ? lens * Math.PI / 180 : 0);
+  }
+  /** What the game's own player would do next, or null when it has none. */
+  auto() {
+    if (!this.i.has('orc_auto')) return null;
+    const v = this.i.floats('orc_auto', 6, this.h);
+    if (v.length !== 6) return null;
+    return { held: v[0] >>> 0, look: [v[1], v[2]], point: [v[3], v[4]], wheel: v[5] };
+  }
+  /** Files the game has asked for since the last call: [{ i, path }]. */
+  wants() {
+    const out = [];
+    if (!this.i.has('orc_want')) return out;
+    for (let path; (path = this.i.text('orc_want', this.h, this.wanted)); this.wanted++) {
+      if (!inside(path)) throw new GameError(`the game asks for the file ${path}`, 'Files are named from the folder assets/, with / between folders and without `..`.');
+      out.push({ i: this.wanted, path });
+      this.files.push(path);
+      if (this.wanted > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');
+    }
+    return out;
+  }
+  give(i, bytes) { this.i.send('orc_file', bytes ?? new Uint8Array(0), this.h, i, bytes ? 1 : 0); }
+  job() {
+    if (!this.i.has('orc_job')) return null;
+    const b = this.i.receive('orc_job', this.h);
+    return b.length ? b.slice() : null;
+  }
+  jobDone(result) { this.i.send('orc_job_done', result, this.h); }
+  /** The tools' way with files and jobs: everything that is wanted is there before the next step. `read(path)` gives
+   *  bytes or null, at once or as a promise. True when there was anything to do. */
+  async settle(read) {
+    for (let round = 0; ; round++) {
+      let busy = false;
+      for (const { i, path } of this.wants()) { this.give(i, await read(path)); busy = true; }
+      for (let job; (job = this.job()); busy = true) {
+        // With `forgets`, a new instance does each job: a job must not count on what another one left behind.
+        if (!this.helper || this.forgets) this.helper = new Instance(this.module);
+        this.jobDone(runJob(this.helper, job));
+      }
+      if (!busy) return round > 0;
+      if (round > 1000) throw new GameError('the game hands out work without end', 'A finished job must not lead to the same job again.');
+    }
+  }
+  /** Milliseconds between two pictures, and of the card's work on one. Only for how the picture is made. */
+  took(between, work) { this.i.call('orc_took', this.h, between, work); }
+  memory() { return this.i.e.memory.buffer.byteLength; }
+  free() { this.i.call('orc_free', this.h); }
+}
+
+/** One job in an instance that knows nothing of the game. */
+export function runJob(instance, job) {
+  const size = Math.max(1, job.length), at = instance.alloc(size);
+  instance.bytes(at, job.length).set(job);
+  const r = instance.receive('orc_run_job', at, job.length).slice();
+  instance.call('blood_free', at, size);
+  return r;
+}

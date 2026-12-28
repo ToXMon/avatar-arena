@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sun Court</title>
+<link rel="license" href="licences.html">
+<link rel="icon" href="data:,">
+<script type="application/json" id="orc-files">{"game.wasm":2561471,"assets/arch.glb":71344,"assets/beam.glb":5732,"assets/boot.glb":414256,"assets/brazier.glb":67772,"assets/coat.glb":1288280,"assets/coil.glb":90792,"assets/column.glb":90480,"assets/dhow.glb":22596,"assets/emitter.glb":81228,"assets/frond.glb":40992,"assets/glove.glb":180244,"assets/head.glb":2450704,"assets/isle.glb":346764,"assets/marker.glb":56020,"assets/music.mp3":879405,"assets/pad.glb":114360,"assets/padlight.glb":28632,"assets/plinth.glb":557756,"assets/reef.glb":39452,"assets/ruin.glb":93000,"assets/scarf.glb":93868,"assets/seabed.glb":49864,"assets/sleeve.glb":216072,"assets/stack.glb":74836,"assets/sun.glb":206340,"assets/sunfire.glb":31532,"assets/tail1.glb":241844,"assets/tail2.glb":365412,"assets/tail3.glb":377040,"assets/terrace.glb":1259444,"assets/thigh.glb":189916,"assets/trunk.glb":64688,"assets/engine/surfaces/leaves.glb":323780,"assets/engine/surfaces/limestone.glb":343440}</script>
+<style>
+  /* Barlow Semi Condensed, SIL Open Font License: letters.ttf, see THIRD-PARTY-NOTICES.md */
+  @font-face { font-family: Letters; src: url(letters.ttf) format("truetype"); font-weight: 600; font-display: block; }
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas, #words { position: fixed; inset: 0; width: 100%; height: 100%; }
+  canvas { display: block; touch-action: none; }
+  #words { pointer-events: none; overflow: hidden; }
+  #words > * { position: absolute; box-sizing: border-box; }
+  #words > .text { white-space: pre; line-height: 1; font-family: Own, Letters, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.015em; text-shadow: 0 0.05em 0.1em #000a, 0 0 0.45em #0006; }      /* small letters read on bright ground too */
+  #words > .title { letter-spacing: -0.005em; }
+  /* A box that other things lie on: a fine edge that catches light from above, depth below, and what is behind it out of focus. */
+  #words > .panel { background-image: linear-gradient(#ffffff1c, #ffffff05 45%, #00000014); box-shadow: inset 0 0 0 calc(var(--unit) * 0.16) #ffffff1f, inset 0 calc(var(--unit) * 0.22) 0 #ffffff24, 0 calc(var(--unit) * 0.8) calc(var(--unit) * 2.6) #00000059; backdrop-filter: blur(calc(var(--unit) * 1.3)) saturate(1.25); }
+  /* A thin one, such as a bar: round ends, a little roundness of its own. */
+  #words > .strip { background-image: linear-gradient(#ffffff4d, #ffffff00 45%, #00000033); }
+  #sound { position: fixed; left: 50%; bottom: 6%; transform: translateX(-50%); padding: 8px 16px; border-radius: 8px; background: #000a; font: 600 18px Letters, system-ui, sans-serif; pointer-events: none; }
+  #sound[hidden] { display: none; }
+  #stop, noscript div { position: fixed; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; background: #000d; }
+  #stop[hidden] { display: none; }
+  #stop p, noscript p { max-width: 60ch; line-height: 1.5; margin: 8px auto; }
+</style>
+<canvas></canvas>
+<div id="words" aria-live="off"></div>
+<div id="sound" role="status" hidden></div>
+<div id="stop" role="alert" hidden><h1></h1><p></p></div>
+<noscript><div><h1>This game can’t start here</h1><p>It needs JavaScript, and in this browser that is switched off. Allow it for this page and load the page again. It also needs a current Chrome or Edge, or on a Mac Safari 26 or newer.</p></div></noscript>
+<script type="module" src="main.js"></script>
+</html>
