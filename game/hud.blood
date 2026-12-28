@@ -25,7 +25,8 @@ fn hud(mut w: kit.Words, g: Play) {
         w.text(.Left, 36.5, 13.0, 4.7, pearl, "Run")
         key(mut w, 51.0, 13.0, 18.0, "Space")
         w.text(.Left, 71.0, 13.0, 4.7, pearl, "Jump")
-        w.text(.Left, 14.0, 25.0, 5.2, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Press any of these keys to begin")
+        w.text(.Left, 14.0, 25.0, 5.2, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Press any key, or touch the court, to begin")
+        w.text(.Left, 14.0, 31.5, 4.2, pearl.faded(0.85), "Hold a finger: run to it. Tap: jump.")
         // the page mutes by itself; the words and their place are the same in Slipstream
         w.box(.BottomLeft, 7.0, 2.6, 37.0, 6.8, 1.6, ink.faded(0.55))
         w.text(.BottomLeft, 10.0, 4.0, 4.0, pearl.faded(0.85), "M: sound on or off")
@@ -39,7 +40,7 @@ fn hud(mut w: kit.Words, g: Play) {
         w.text(.BottomLeft, 12.0, 28.6, 7.9, gold.faded(k), "THE COURT IS ALIGHT")
         w.text(.BottomLeft, 12.0, 21.6, 5.0, pearl.faded(k), if g.falls == 0 { "${time_of(g.total)} seconds, without a fall" } else if g.falls == 1 { "${time_of(g.total)} seconds, one fall" } else { "${time_of(g.total)} seconds, ${g.falls} falls" })
         w.text(.BottomLeft, 12.0, 15.6, 4.2, pearl.faded(k * 0.8), if g.best == g.total { "Your best so far" } else { "Your best: ${time_of(g.best)} seconds" })
-        w.text(.BottomLeft, 12.0, 9.4, 5.2, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), "Space to play again")
+        w.text(.BottomLeft, 12.0, 9.4, 5.2, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), "Space or a tap to play again")
         return
     }
     // the round and its four pads
@@ -63,7 +64,7 @@ fn hud(mut w: kit.Words, g: Play) {
         let k = soft(26.0, 46.0, since.to_f32())
         w.box(.Bottom, 0.0, 9.0, 108.0, 25.0, 3.0, ink.faded(0.76 * k))
         w.text(.Bottom, 0.0, 21.0, 9.0, kit.rgb(0xFF9A78).faded(k), if g.struck { "THE BEAM GOT YOU" } else { "TOO LATE" })
-        w.text(.Bottom, 0.0, 13.0, 4.8, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), "Space to try the ${if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else if g.round == 2 { "dusk" } else { "night" }} again, R for a new game")
+        w.text(.Bottom, 0.0, 13.0, 4.8, kit.rgb(CALL).faded(k * (0.94 + 0.06 * (t * 3.2).sin())), "Space or a tap to try the ${if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else if g.round == 2 { "dusk" } else { "night" }} again, R for a new game")
         return
     }
     if g.rest > 0 {
@@ -74,7 +75,7 @@ fn hud(mut w: kit.Words, g: Play) {
     } else if g.round == 0 && g.score < 2 && g.ticks < 200 {
         let k = 1.0 - soft(160.0, 200.0, g.ticks.to_f32())
         w.box(.Bottom, 0.0, 3.5, 96.0, 10.0, 2.0, ink.faded(0.70 * k))
-        w.text(.Bottom, 0.0, 6.2, 4.6, pearl.faded(k), "Run to the amber light. Space jumps the beam.")
+        w.text(.Bottom, 0.0, 6.2, 4.6, pearl.faded(k), "Run to the amber light. Space or tap to jump.")
     }
 }
 /// A key as it looks on the keyboard, `x` from the left edge.

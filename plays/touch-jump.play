@@ -1,0 +1,6 @@
+# A quick tap on the court begins the game and jumps.
+wait 1s
+tap finger
+wait 0.2s
+expect hero.y > 0.02
+expect state = playing

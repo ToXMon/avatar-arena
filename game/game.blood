@@ -12,6 +12,7 @@ const BACK: u32 = 3
 const JUMP: u32 = 4
 const RESTART: u32 = 5
 const BEGIN: u32 = 6
+const FINGER: u32 = 7
 /// Steps for one round: 12 seconds, a little more with two beams, and 16 with three.
 fn limit(round: u32) -> u32 { if round == 0 { 720 } else if round < 3 { 780 } else { 960 } }
 const PADS: u32 = 4
@@ -42,6 +43,12 @@ pub struct Play {
     state: kit.State = .Menu
     /// What was held in the last step, for the player of its own.
     held: u32 = 0
+    /// One finger: how long it has been down, where it began, and a jump waiting for its step.
+    touch_steps: u32 = 0
+    touch_from: kit.Vec3 = kit.Vec3 {}
+    touch_armed: bool = false
+    leap: bool = false
+    leap_holds: u32 = 0
     show: Stage
 }
 
@@ -82,7 +89,7 @@ fn begins(seed: u64, detail: u32, round: u32) -> Play {
 
 impl kit.Game for Play {
     fn about() -> kit.About {
-        kit.about("Sun Court")
+        kit.about("Sun Court").mouse(.Point).even().touch()
             .model("terrace.glb").model("plinth.glb").model("sun.glb").model("sunfire.glb")
             .model("pad.glb").model("padlight.glb").model("marker.glb")
             .model("beam.glb").model("coil.glb").model("emitter.glb")
@@ -98,6 +105,7 @@ impl kit.Game for Play {
             .action("jump", ["Space"])
             .action("restart", ["KeyR"])
             .action("begin", ["Enter"])
+            .action("finger", ["Mouse0"])
     }
 
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
@@ -107,7 +115,7 @@ impl kit.Game for Play {
         // R is a new game at any time. Space and Enter go on after an end, once its words are there to read: after a loss
         // with the same round, after the win with a new game.
         let since = g.show.since(g.show.ended)
-        let on = i.pressed(JUMP) || i.pressed(BEGIN)
+        let on = i.pressed(JUMP) || i.pressed(BEGIN) || i.pressed(FINGER)
         let retry = g.state == .Lost && since > 32 && on
         if i.pressed(RESTART) || retry || (g.state == .Won && since > 75 && on) {
             let next = begins(g.seed, g.detail, if retry { g.round } else { 0 })
@@ -192,8 +200,23 @@ impl kit.Game for Play {
 /// One step of a round, or of the rest before the next, in which nobody can walk ahead to the first pad.
 fn play(mut g: Play, i: kit.Input) {
     let (airborne, before, free) = (!g.hero.on_ground(), g.hero.at, g.rest == 0)
-    let wish = if free { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) } else { kit.Vec3 {} }
-    g.hero.step(wish, free && i.pressed(JUMP), free && i.holds(JUMP), g.room)
+    // One finger: hold it and the courier runs to where it points on the court; a quick tap lets him jump.
+    if i.pressed(FINGER) && free { g.touch_steps = 0 ; g.touch_from = g.hero.at ; g.touch_armed = true }
+    if g.touch_armed && i.holds(FINGER) { g.touch_steps += 1 }
+    if i.let_go(FINGER) {
+        if g.touch_armed && g.touch_steps <= 14 && g.hero.at.minus(g.touch_from).level().length() < 1.2 {
+            g.leap = true
+            g.leap_holds = 10
+        }
+        g.touch_armed = false
+        g.touch_steps = 0
+    }
+    let wish = if !free { kit.Vec3 {} } else if g.touch_armed && i.holds(FINGER) { run_to(g, i) } else { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) }
+    let jump = free && (i.pressed(JUMP) || g.leap)
+    let rise = free && (i.holds(JUMP) || g.leap_holds > 0)
+    if g.leap_holds > 0 { g.leap_holds -= 1 }
+    g.leap = false
+    g.hero.step(wish, jump, rise, g.room)
     if airborne && g.hero.on_ground() { g.show.landed = g.show.clock }
     if g.rest > 0 {
         g.rest -= 1
@@ -231,6 +254,22 @@ fn play(mut g: Play, i: kit.Input) {
             g.score = 0
         }
     } else if g.ticks >= limit(g.round) { ends(mut g, .Lost) }
+}
+/// Where the finger points on the court: the ray through its spot in the picture, brought down to the ground.
+fn run_to(g: Play, i: kit.Input) -> kit.Vec3 {
+    let cam = g.show.camera(1.0)
+    let r = cam.ray_through(i.now.point_x, i.now.point_y, 1.0)
+    let want = if r.way.y < -0.04 {
+        let t = -r.from.y / r.way.y
+        r.from.plus(r.way.times(t))
+    } else {
+        // the ray runs level or up: go the way it points, flat
+        r.from.plus(r.way.level().unit_or(kit.Vec3 {}).times(20.0))
+    }
+    let want = kit.vec3(want.x.clamp(-5.8, 5.8), 0.0, want.z.clamp(-5.8, 5.8))
+    let d = want.minus(g.hero.at)
+    let far = d.level().length()
+    if !far.is_finite() || far < 0.35 { kit.Vec3 {} } else { kit.wish(d.x / far, -d.z / far, 0.0) }
 }
 fn ends(mut g: Play, how: kit.State) {
     g.state = how

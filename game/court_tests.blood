@@ -154,3 +154,15 @@ test "the music goes on through the title, the game, a loss and a new game" {
     }
     assert missed == 0 && g.falls <= 1
 }
+
+test "a finger held runs to where it points, and a quick tap jumps" {
+    let r = ran(1, 0)
+    let from = r.game.hero.at
+    for _ in 0..60u32 { r.step(kit.Moves { held: kit.holding([FINGER]), point_x: -0.4, point_y: 0.2 }) }
+    assert r.game.hero.at.x < from.x - 1.0
+    assert r.game.state == .Playing
+    r.step(kit.Moves {})
+    r.step(kit.Moves { held: kit.holding([FINGER]) })
+    r.step(kit.Moves {})
+    assert r.game.hero.at.y > 0.0
+}

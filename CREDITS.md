@@ -1,7 +1,7 @@
 # Credits of avatar-arena
 
 ## Who made this game
-Nobody has written it here yet. Write the name you want to be known by; everybody who plays can read it.
+Tolu Shekoni, built with Fo (wajo.ai).
 
 ## What is by others
 Nothing yet. For each file in `assets/` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: `- assets/NAME.glb: WHO MADE IT, LICENCE`.
