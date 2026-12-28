@@ -13,6 +13,12 @@ const JUMP: u32 = 4
 const RESTART: u32 = 5
 const BEGIN: u32 = 6
 const FINGER: u32 = 7
+/// How the finger's lean turns into running: a lean of REACH metres across the court runs at
+/// full speed, less than DEAD metres does nothing, and a touch that moved under TAP_TRAVEL
+/// metres in its first steps counts as a jump.
+const STICK_REACH: f32 = 3.0
+const STICK_DEAD: f32 = 0.3
+const TAP_TRAVEL: f32 = 1.2
 /// Steps for one round: 12 seconds, a little more with two beams, and 16 with three.
 fn limit(round: u32) -> u32 { if round == 0 { 720 } else if round < 3 { 780 } else { 960 } }
 const PADS: u32 = 4
@@ -43,10 +49,13 @@ pub struct Play {
     state: kit.State = .Menu
     /// What was held in the last step, for the player of its own.
     held: u32 = 0
-    /// One finger: how long it has been down, where it began, and a jump waiting for its step.
+    /// One finger: how long it has been down, and a jump waiting for its step.
     touch_steps: u32 = 0
-    touch_from: kit.Vec3 = kit.Vec3 {}
     touch_armed: bool = false
+    /// Where the finger came down on the court, and where it leans to now, in metres on the court.
+    stick_from: kit.Vec3 = kit.Vec3 {}
+    stick_dx: f32 = 0.0
+    stick_dy: f32 = 0.0
     leap: bool = false
     leap_holds: u32 = 0
     show: Stage
@@ -200,18 +209,40 @@ impl kit.Game for Play {
 /// One step of a round, or of the rest before the next, in which nobody can walk ahead to the first pad.
 fn play(mut g: Play, i: kit.Input) {
     let (airborne, before, free) = (!g.hero.on_ground(), g.hero.at, g.rest == 0)
-    // One finger: hold it and the courier runs to where it points on the court; a quick tap lets him jump.
-    if i.pressed(FINGER) && free { g.touch_steps = 0 ; g.touch_from = g.hero.at ; g.touch_armed = true }
-    if g.touch_armed && i.holds(FINGER) { g.touch_steps += 1 }
-    if i.let_go(FINGER) {
-        if g.touch_armed && g.touch_steps <= 14 && g.hero.at.minus(g.touch_from).level().length() < 1.2 {
+    // The screen's own controls: touch the court and a stick grows under the finger, lean it to
+    // run, and a quick, still touch jumps. The stick stands where the finger came down and the
+    // lean is measured in metres on the court, seen through the camera, so every shape of window
+    // plays the same way.
+    let ray = g.show.camera(1.0).ray_through(i.now.point_x, i.now.point_y, 1.0)
+    let under = if ray.way.y < -0.04 {
+        let t = -ray.from.y / ray.way.y
+        let at = ray.from.plus(ray.way.times(t))
+        kit.vec3(at.x.clamp(-5.8, 5.8), 0.0, at.z.clamp(-5.8, 5.8))
+    } else { g.stick_from }
+    if i.pressed(FINGER) && free {
+        g.touch_armed = true
+        g.touch_steps = 0
+        g.stick_from = under
+        g.stick_dx = 0.0
+        g.stick_dy = 0.0
+    }
+    if g.touch_armed && i.holds(FINGER) {
+        g.touch_steps += 1
+        let lean = under.minus(g.stick_from)
+        g.stick_dx = lean.x
+        g.stick_dy = lean.z
+    }
+    if i.let_go(FINGER) && g.touch_armed {
+        if g.touch_steps <= 14 && g.stick_dx * g.stick_dx + g.stick_dy * g.stick_dy < TAP_TRAVEL * TAP_TRAVEL {
             g.leap = true
             g.leap_holds = 10
         }
         g.touch_armed = false
         g.touch_steps = 0
     }
-    let wish = if !free { kit.Vec3 {} } else if g.touch_armed && i.holds(FINGER) { run_to(g, i) } else { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) }
+    let wish = if !free { kit.Vec3 {} } else if g.touch_armed && i.holds(FINGER) {
+        if g.stick_dx * g.stick_dx + g.stick_dy * g.stick_dy < STICK_DEAD * STICK_DEAD { kit.Vec3 {} } else { kit.wish(g.stick_dx / STICK_REACH, -g.stick_dy / STICK_REACH, 0.0).at_most(1.0) }
+    } else { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) }
     let jump = free && (i.pressed(JUMP) || g.leap)
     let rise = free && (i.holds(JUMP) || g.leap_holds > 0)
     if g.leap_holds > 0 { g.leap_holds -= 1 }
@@ -254,22 +285,6 @@ fn play(mut g: Play, i: kit.Input) {
             g.score = 0
         }
     } else if g.ticks >= limit(g.round) { ends(mut g, .Lost) }
-}
-/// Where the finger points on the court: the ray through its spot in the picture, brought down to the ground.
-fn run_to(g: Play, i: kit.Input) -> kit.Vec3 {
-    let cam = g.show.camera(1.0)
-    let r = cam.ray_through(i.now.point_x, i.now.point_y, 1.0)
-    let want = if r.way.y < -0.04 {
-        let t = -r.from.y / r.way.y
-        r.from.plus(r.way.times(t))
-    } else {
-        // the ray runs level or up: go the way it points, flat
-        r.from.plus(r.way.level().unit_or(kit.Vec3 {}).times(20.0))
-    }
-    let want = kit.vec3(want.x.clamp(-5.8, 5.8), 0.0, want.z.clamp(-5.8, 5.8))
-    let d = want.minus(g.hero.at)
-    let far = d.level().length()
-    if !far.is_finite() || far < 0.35 { kit.Vec3 {} } else { kit.wish(d.x / far, -d.z / far, 0.0) }
 }
 fn ends(mut g: Play, how: kit.State) {
     g.state = how

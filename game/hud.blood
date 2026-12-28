@@ -25,8 +25,8 @@ fn hud(mut w: kit.Words, g: Play) {
         w.text(.Left, 36.5, 13.0, 4.7, pearl, "Run")
         key(mut w, 51.0, 13.0, 18.0, "Space")
         w.text(.Left, 71.0, 13.0, 4.7, pearl, "Jump")
-        w.text(.Left, 14.0, 25.0, 5.2, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Press any key, or touch the court, to begin")
-        w.text(.Left, 14.0, 31.5, 4.2, pearl.faded(0.85), "Hold a finger: run to it. Tap: jump.")
+        w.text(.Left, 14.0, 25.0, 4.7, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Touch or press a key to begin")
+        w.text(.Left, 14.0, 31.5, 4.0, pearl.faded(0.85), "Lean a finger to run. Tap to jump.")
         // the page mutes by itself; the words and their place are the same in Slipstream
         w.box(.BottomLeft, 7.0, 2.6, 37.0, 6.8, 1.6, ink.faded(0.55))
         w.text(.BottomLeft, 10.0, 4.0, 4.0, pearl.faded(0.85), "M: sound on or off")
@@ -77,6 +77,9 @@ fn hud(mut w: kit.Words, g: Play) {
         w.box(.Bottom, 0.0, 3.5, 96.0, 10.0, 2.0, ink.faded(0.70 * k))
         w.text(.Bottom, 0.0, 6.2, 4.6, pearl.faded(k), "Run to the amber light. Space or tap to jump.")
     }
+    // The screen's own controls: the stick's home spot. The stick itself, and the knob under the
+    // finger, are drawn on the court in picture.blood.
+    w.box(.Bottom, -44.0, 5.0, 20.0, 20.0, 10.0, pearl.faded(if g.touch_armed { 0.30 } else { 0.12 }))
 }
 /// A key as it looks on the keyboard, `x` from the left edge.
 fn key(mut w: kit.Words, x: f32, y: f32, wide: f32, name: str) {
