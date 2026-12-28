@@ -1,0 +1,38 @@
+# Hit in the second round: Space repeats that round, and R is a new game.
+seed 7
+level medium
+hold left 34
+wait 18
+hold ahead+jump 20
+hold ahead 52
+hold left+ahead 3
+hold ahead 1
+hold left+ahead 1
+hold ahead 1
+hold left+ahead 1
+hold ahead 1
+hold right 71
+hold right+ahead 2
+hold right 1
+hold back+jump 15
+hold back 66
+expect round = 2
+expect score = 0
+expect seconds = 13
+wait 300
+expect state = lost
+expect falls = 1
+hold jump 1
+expect state = playing
+expect round = 2
+expect falls = 1
+expect seconds = 13
+wait 30
+hold restart 1
+expect state = playing
+expect round = 1
+expect falls = 0
+expect seconds = 12
+expect hero.z = 4
+hold left 40
+expect score = 1

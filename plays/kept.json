@@ -1,0 +1,8 @@
+{
+  "plays/again.play": "65c216f54780d6649ee171060786f6f35ed9c63a0a9eb759a64b04f6e2fd9a4b",
+  "plays/edge.play": "5f4500b7749d03753d4546c32f1588ba5d9e38163dca2820d3b915aaa2af03b7",
+  "plays/idle.play": "73ea90a0ee2db1e77707b91e1d52ca31567de44c770e56a538e877bd1cc7c9a9",
+  "plays/lose.play": "98354b90ad46e3af5448647261fbe2e41c7400acfbd75d30831d41846e7d3290",
+  "plays/wall.play": "3194fbae3776edbf5f822aef711e03b875f4f29a561d421eda59053feadfd956",
+  "plays/win.play": "5e18843d476c624a0c4119613aebb9c1bd54240bcb4c5893cd6c8683d19ba8ed"
+}

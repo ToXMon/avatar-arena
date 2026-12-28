@@ -1,0 +1,12 @@
+# Nothing moves before the first key: the title waits for as long as one likes.
+seed 7
+wait 200
+expect state = menu
+expect seconds = 12
+expect beam.z = -6
+hold jump 1
+expect state = playing
+wait 119
+expect state = lost
+expect score = 0
+expect struck = true

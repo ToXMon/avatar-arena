@@ -1,0 +1,15 @@
+# Step onto the first pad and let the beam catch up.
+seed 7
+hold left 40
+expect score = 1
+wait 80
+expect state = lost
+wait 60
+expect state = lost
+hold restart 1
+expect state = playing
+expect seconds = 12
+expect score = 0
+expect hero.z = 4
+hold left 40
+expect score = 1

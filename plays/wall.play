@@ -1,0 +1,11 @@
+# Jump at the side rail and try to run around the emitter.
+seed 7
+hold right 48
+hold right+jump 30
+expect grounded = false
+expect hero.x <= 6.11
+hold right 42
+expect grounded = true
+expect hero.x <= 6.11
+expect struck = true
+expect state = lost

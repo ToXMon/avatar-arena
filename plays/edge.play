@@ -1,0 +1,9 @@
+# The runner cannot stand on the far side of the beam's turning point.
+seed 7
+hold back 60
+expect grounded = true
+expect hero.z <= 6.11
+expect hero.z >= 6
+hold back 90
+expect state = lost
+expect struck = true
