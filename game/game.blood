@@ -14,11 +14,12 @@ const RESTART: u32 = 5
 const BEGIN: u32 = 6
 const FINGER: u32 = 7
 /// How the finger's lean turns into running: a lean of REACH metres across the court runs at
-/// full speed, less than DEAD metres does nothing, and a touch that moved under TAP_TRAVEL
-/// metres in its first steps counts as a jump.
+/// full speed, less than DEAD metres does nothing. A touch held over TAP_STEPS steps steers,
+/// and a shorter one jumps. Once a finger has been seen, the courier left alone runs on to the
+/// next pad himself, so steering is only for the beams.
 const STICK_REACH: f32 = 3.0
 const STICK_DEAD: f32 = 0.3
-const TAP_TRAVEL: f32 = 1.2
+const TAP_STEPS: u32 = 12
 /// Steps for one round: 12 seconds, a little more with two beams, and 16 with three.
 fn limit(round: u32) -> u32 { if round == 0 { 720 } else if round < 3 { 780 } else { 960 } }
 const PADS: u32 = 4
@@ -40,6 +41,9 @@ pub struct Play {
     ticks: u32 = 0
     total: u32 = 0
     falls: u32 = 0
+    /// Pads lit in a row without a fall, and the most that ever were.
+    streak: u32 = 0
+    best_streak: u32 = 0
     /// The shortest whole game since the page was opened. 0: none yet.
     best: u32 = 0
     score: u32 = 0
@@ -52,6 +56,8 @@ pub struct Play {
     /// One finger: how long it has been down, and a jump waiting for its step.
     touch_steps: u32 = 0
     touch_armed: bool = false
+    /// Set once a finger has touched: from then on the courier left alone heads for the next pad.
+    assist: bool = false
     /// Where the finger came down on the court, and where it leans to now, in metres on the court.
     stick_from: kit.Vec3 = kit.Vec3 {}
     stick_dx: f32 = 0.0
@@ -132,6 +138,8 @@ impl kit.Game for Play {
             next.state = .Playing
             next.held = i.now.held
             next.best = g.best
+            next.best_streak = g.best_streak
+            next.assist = g.assist
             next.show.taken_over(g.show)
             if retry { next.total = g.total ; next.falls = g.falls } else { next.show.day = 0.0 }
             g = next
@@ -181,6 +189,7 @@ impl kit.Game for Play {
         let least: f32 = 1.0e9
         for held in ways {
             let trial = g.clone()
+            trial.assist = false
             trial.begun = true
             trial.state = .Playing
             let before = g.held
@@ -220,6 +229,7 @@ fn play(mut g: Play, i: kit.Input) {
         kit.vec3(at.x.clamp(-5.8, 5.8), 0.0, at.z.clamp(-5.8, 5.8))
     } else { g.stick_from }
     if i.pressed(FINGER) && free {
+        g.assist = true
         g.touch_armed = true
         g.touch_steps = 0
         g.stick_from = under
@@ -233,16 +243,19 @@ fn play(mut g: Play, i: kit.Input) {
         g.stick_dy = lean.z
     }
     if i.let_go(FINGER) && g.touch_armed {
-        if g.touch_steps <= 14 && g.stick_dx * g.stick_dx + g.stick_dy * g.stick_dy < TAP_TRAVEL * TAP_TRAVEL {
+        if g.touch_steps <= TAP_STEPS {
             g.leap = true
             g.leap_holds = 10
         }
         g.touch_armed = false
         g.touch_steps = 0
     }
+    if i.axis(LEFT, RIGHT) != 0.0 || i.axis(BACK, AHEAD) != 0.0 { g.assist = false }
+    let run = pad(g.round, g.score).minus(g.hero.at)
+    let homing = kit.wish(run.x, -run.z, 0.0).at_most(1.0)
     let wish = if !free { kit.Vec3 {} } else if g.touch_armed && i.holds(FINGER) {
         if g.stick_dx * g.stick_dx + g.stick_dy * g.stick_dy < STICK_DEAD * STICK_DEAD { kit.Vec3 {} } else { kit.wish(g.stick_dx / STICK_REACH, -g.stick_dy / STICK_REACH, 0.0).at_most(1.0) }
-    } else { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) }
+    } else if g.assist { homing } else { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) }
     let jump = free && (i.pressed(JUMP) || g.leap)
     let rise = free && (i.holds(JUMP) || g.leap_holds > 0)
     if g.leap_holds > 0 { g.leap_holds -= 1 }
@@ -274,6 +287,8 @@ fn play(mut g: Play, i: kit.Input) {
     if g.hero.on_ground() && kit.cylinder(pad(g.round, g.score), 1.0, 0.04).holds(g.hero.at) {
         g.show.lit[order(g.round, g.score).to_u64()] = g.show.clock
         g.score += 1
+        g.streak += 1
+        if g.streak > g.best_streak { g.best_streak = g.streak }
     }
     if g.score == PADS {
         if g.round + 1 == ROUNDS { ends(mut g, .Won) } else {
@@ -288,6 +303,6 @@ fn play(mut g: Play, i: kit.Input) {
 }
 fn ends(mut g: Play, how: kit.State) {
     g.state = how
-    if how == .Lost { g.falls += 1 } else if g.best == 0 || g.total < g.best { g.best = g.total }
+    if how == .Lost { g.falls += 1 ; g.streak = 0 } else if g.best == 0 || g.total < g.best { g.best = g.total }
     g.show.ended = g.show.clock
 }
